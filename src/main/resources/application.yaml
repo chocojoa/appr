@@ -1,0 +1,16 @@
+spring:
+  application:
+    name: appr
+  profiles:
+    active: local        # 기본 프로파일: local (IDE 실행 시 사용)
+  mvc:
+    view:
+      prefix: /WEB-INF/views/
+      suffix: .jsp
+  flyway:
+    enabled: false       # FlywayConfig.java에서 수동으로 실행하므로 자동 설정 비활성화
+
+mybatis:
+  mapper-locations: classpath:mapper/**/*.xml
+  configuration:
+    map-underscore-to-camel-case: true

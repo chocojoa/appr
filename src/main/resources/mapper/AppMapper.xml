@@ -1,0 +1,194 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.lollipop.appr.mapper.AppMapper">
+
+    <select id="selectDocList" resultType="com.lollipop.appr.dto.AppDocDto">
+        SELECT 
+            D.DOC_ID, D.FORM_ID, F.FORM_NM, D.DRAFTER_ID, U.USER_NM AS DRAFTER_NM,
+            D.TITLE, D.DOC_STATUS, D.REG_DT
+        FROM TB_APP_DOC D
+        LEFT JOIN TB_APP_FORM F ON D.FORM_ID = F.FORM_ID
+        LEFT JOIN TB_USER U ON D.DRAFTER_ID = U.USER_ID
+        ORDER BY D.REG_DT DESC
+    </select>
+
+    <select id="selectDocListByType" resultType="com.lollipop.appr.dto.AppDocDto">
+        SELECT DISTINCT
+            D.DOC_ID, D.FORM_ID, F.FORM_NM, D.DRAFTER_ID, U.USER_NM AS DRAFTER_NM,
+            D.TITLE, D.DOC_STATUS, D.REG_DT
+        FROM TB_APP_DOC D
+        LEFT JOIN TB_APP_FORM F ON D.FORM_ID = F.FORM_ID
+        LEFT JOIN TB_USER U ON D.DRAFTER_ID = U.USER_ID
+        <choose>
+            <when test="type == 'all' and userId != null">
+                WHERE D.DRAFTER_ID = #{userId}
+                   OR EXISTS (
+                       SELECT 1 FROM TB_APP_LINE L2 
+                       WHERE L2.DOC_ID = D.DOC_ID AND (L2.APPROVER_ID = #{userId} OR L2.ACTUAL_APP_ID = #{userId})
+                   )
+                   OR EXISTS (
+                       SELECT 1 FROM TB_APP_LINE L3
+                       JOIN TB_PROXY_CONFIG P ON L3.APPROVER_ID = P.ABSENTEE_ID AND NOW() BETWEEN P.START_DT AND P.END_DT AND P.USE_YN = 'Y'
+                       WHERE L3.DOC_ID = D.DOC_ID AND P.PROXY_ID = #{userId}
+                   )
+            </when>
+            <when test="type == 'draft'">
+                WHERE D.DRAFTER_ID = #{userId}
+            </when>
+            <when test="type == 'done'">
+                JOIN TB_APP_LINE L ON D.DOC_ID = L.DOC_ID
+                WHERE L.ACTUAL_APP_ID = #{userId}
+                  AND L.APP_STATUS IN ('APPROVE', 'REJECT')
+            </when>
+            <when test="type == 'pending'">
+                JOIN TB_APP_LINE L ON D.DOC_ID = L.DOC_ID
+                LEFT JOIN TB_PROXY_CONFIG P ON L.APPROVER_ID = P.ABSENTEE_ID AND NOW() BETWEEN P.START_DT AND P.END_DT AND P.USE_YN = 'Y'
+                WHERE (L.APPROVER_ID = #{userId} OR P.PROXY_ID = #{userId})
+                  AND L.APP_STATUS = 'WAIT'
+                  AND D.DOC_STATUS != 'REJECT'
+                  AND L.APP_ORDER = (
+                      SELECT MIN(L2.APP_ORDER)
+                      FROM TB_APP_LINE L2
+                      WHERE L2.DOC_ID = D.DOC_ID AND L2.APP_STATUS = 'WAIT'
+                  )
+            </when>
+        </choose>
+        ORDER BY D.REG_DT DESC
+    </select>
+
+    <select id="selectDocById" resultType="com.lollipop.appr.dto.AppDocDto">
+        SELECT 
+            D.DOC_ID, D.FORM_ID, F.FORM_NM, D.DRAFTER_ID, U.USER_NM AS DRAFTER_NM,
+            D.TITLE, D.CONTENT, D.DOC_STATUS, D.REG_DT
+        FROM TB_APP_DOC D
+        LEFT JOIN TB_APP_FORM F ON D.FORM_ID = F.FORM_ID
+        LEFT JOIN TB_USER U ON D.DRAFTER_ID = U.USER_ID
+        WHERE D.DOC_ID = #{docId}
+    </select>
+
+    <select id="selectAppLineByDocId" resultType="com.lollipop.appr.dto.AppLineDto">
+        SELECT
+            L.LINE_ID, L.DOC_ID, L.APPROVER_ID, U.USER_NM AS APPROVER_NM, U.POSITION_NM,
+            L.ACTUAL_APP_ID, UA.USER_NM AS ACTUAL_APP_NM,
+            L.APP_ORDER, L.APP_STATUS, L.IS_PROXY, L.PROCESS_DT, L.APP_COMMENT
+        FROM TB_APP_LINE L
+        LEFT JOIN TB_USER U ON L.APPROVER_ID = U.USER_ID
+        LEFT JOIN TB_USER UA ON L.ACTUAL_APP_ID = UA.USER_ID
+        WHERE L.DOC_ID = #{docId}
+        ORDER BY L.APP_ORDER ASC
+    </select>
+
+    <insert id="insertDoc" parameterType="com.lollipop.appr.dto.AppDocDto">
+        INSERT INTO TB_APP_DOC (
+            DOC_ID, FORM_ID, DRAFTER_ID, TITLE, CONTENT, DOC_STATUS, REG_DT
+        ) VALUES (
+            #{docId}, #{formId}, #{drafterId}, #{title}, #{content}, 'WAIT', NOW()
+        )
+    </insert>
+
+    <insert id="insertAppLine" parameterType="com.lollipop.appr.dto.AppLineDto">
+        INSERT INTO TB_APP_LINE (
+            DOC_ID, APPROVER_ID, APP_ORDER, APP_STATUS, IS_PROXY
+        ) VALUES (
+            #{docId}, #{approverId}, #{appOrder}, 'WAIT', 'N'
+        )
+    </insert>
+
+    <update id="updateAppLineStatus" parameterType="com.lollipop.appr.dto.AppLineDto">
+        UPDATE TB_APP_LINE
+        SET APP_STATUS = #{appStatus},
+            ACTUAL_APP_ID = #{actualAppId},
+            APP_COMMENT = #{appComment},
+            IS_PROXY = #{isProxy},
+            PROCESS_DT = NOW()
+        WHERE LINE_ID = #{lineId}
+    </update>
+
+    <update id="updateDocStatus" parameterType="com.lollipop.appr.dto.AppDocDto">
+        UPDATE TB_APP_DOC
+        SET DOC_STATUS = #{docStatus}
+        WHERE DOC_ID = #{docId}
+    </update>
+
+    <select id="selectTodayDocSeq" resultType="int">
+        SELECT COUNT(*) FROM TB_APP_DOC WHERE DOC_ID LIKE #{prefix}
+    </select>
+
+    <select id="selectFormList" resultType="com.lollipop.appr.dto.AppFormDto">
+        SELECT FORM_ID, FORM_NM, DESCRIPTION FROM TB_APP_FORM
+    </select>
+
+    <select id="selectUserList" resultType="com.lollipop.appr.dto.UserDto">
+        SELECT USER_ID, USER_NM, DEPT_CD, POSITION_NM FROM TB_USER
+    </select>
+
+    <select id="selectUserById" resultType="com.lollipop.appr.dto.UserDto">
+        SELECT USER_ID, USER_NM, DEPT_CD, POSITION_NM FROM TB_USER WHERE USER_ID = #{userId}
+    </select>
+
+    <select id="selectFormRuleByFormId" resultType="com.lollipop.appr.dto.AppFormRuleDto">
+        SELECT RULE_ID, FORM_ID, APP_ORDER, APPROVER_TYPE
+        FROM TB_FORM_RULE
+        WHERE FORM_ID = #{formId}
+        ORDER BY APP_ORDER ASC
+    </select>
+
+    <select id="selectDeptCdByUserId" resultType="string">
+        SELECT DEPT_CD FROM TB_USER WHERE USER_ID = #{userId}
+    </select>
+
+    <select id="selectLeaderIdByDeptCd" resultType="string">
+        SELECT LEADER_ID FROM TB_DEPT WHERE DEPT_CD = #{deptCd}
+    </select>
+
+    <select id="selectParentDeptCdByDeptCd" resultType="string">
+        SELECT PARENT_DEPT_CD FROM TB_DEPT WHERE DEPT_CD = #{deptCd}
+    </select>
+
+    <select id="checkProxy" resultType="int">
+        SELECT COUNT(*)
+        FROM TB_PROXY_CONFIG
+        WHERE PROXY_ID = #{proxyId}
+          AND ABSENTEE_ID = #{absenteeId}
+          AND NOW() BETWEEN START_DT AND END_DT
+          AND USE_YN = 'Y'
+    </select>
+
+    <!-- Rule 관리 -->
+    <select id="selectAllFormRules" resultType="com.lollipop.appr.dto.AppFormRuleDto">
+        SELECT R.RULE_ID, R.FORM_ID, F.FORM_NM, R.APP_ORDER, R.APPROVER_TYPE
+        FROM TB_FORM_RULE R
+        JOIN TB_APP_FORM F ON R.FORM_ID = F.FORM_ID
+        ORDER BY F.FORM_NM, R.APP_ORDER
+    </select>
+    
+    <insert id="insertFormRule" parameterType="com.lollipop.appr.dto.AppFormRuleDto">
+        INSERT INTO TB_FORM_RULE (FORM_ID, APP_ORDER, APPROVER_TYPE)
+        VALUES (#{formId}, #{appOrder}, #{approverType})
+    </insert>
+    
+    <delete id="deleteFormRule">
+        DELETE FROM TB_FORM_RULE WHERE RULE_ID = #{ruleId}
+    </delete>
+
+    <!-- Proxy 관리 -->
+    <select id="selectProxyConfigByAbsenteeId" resultType="com.lollipop.appr.dto.ProxyConfigDto">
+        SELECT P.CONFIG_ID, P.ABSENTEE_ID, P.PROXY_ID, P.START_DT, P.END_DT, P.USE_YN, U.USER_NM AS PROXY_NM
+        FROM TB_PROXY_CONFIG P
+        JOIN TB_USER U ON P.PROXY_ID = U.USER_ID
+        WHERE P.ABSENTEE_ID = #{absenteeId}
+        ORDER BY P.START_DT DESC
+    </select>
+    
+    <insert id="insertProxyConfig" parameterType="com.lollipop.appr.dto.ProxyConfigDto">
+        INSERT INTO TB_PROXY_CONFIG (ABSENTEE_ID, PROXY_ID, START_DT, END_DT, USE_YN)
+        VALUES (#{absenteeId}, #{proxyId}, #{startDt}, #{endDt}, 'Y')
+    </insert>
+    
+    <update id="updateProxyConfigUseYn">
+        UPDATE TB_PROXY_CONFIG
+        SET USE_YN = #{useYn}
+        WHERE CONFIG_ID = #{configId}
+    </update>
+
+</mapper>
